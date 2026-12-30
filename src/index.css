@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --accent: #4B2378;
+  --accent-hover: #3B1B60;
+  --accent-soft: #F3EEF9;
+  --accent-ring: rgba(75, 35, 120, 0.25);
+  --sidebar-bg: #26183D;
+  --sidebar-hover: #352354;
+  --sidebar-active: #4C2F7A;
+  --app-font: 'IBM Plex Sans Arabic', 'Cairo', sans-serif;
+  --font-scale: 1;
+}
+
+.dark {
+  --accent-soft: rgba(139, 92, 246, 0.16);
+}
+
+[data-accent="purple"] {
+  --accent: #4B2378;
+  --accent-hover: #3B1B60;
+  --accent-soft: #F3EEF9;
+  --accent-ring: rgba(75, 35, 120, 0.25);
+  --sidebar-bg: #26183D;
+  --sidebar-hover: #352354;
+  --sidebar-active: #4C2F7A;
+}
+
+.dark[data-accent="purple"] {
+  --accent: #8B5CF6;
+  --accent-hover: #7C3AED;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+}
+
+[data-accent="blue"] {
+  --accent: #1D4ED8;
+  --accent-hover: #1E40AF;
+  --accent-soft: #EFF6FF;
+  --accent-ring: rgba(29, 78, 216, 0.25);
+  --sidebar-bg: #0F1E3D;
+  --sidebar-hover: #172B56;
+  --sidebar-active: #1D4ED8;
+}
+
+.dark[data-accent="blue"] {
+  --accent: #3B82F6;
+  --accent-hover: #2563EB;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+}
+
+[data-accent="emerald"] {
+  --accent: #0F766E;
+  --accent-hover: #115E59;
+  --accent-soft: #F0FDFA;
+  --accent-ring: rgba(15, 118, 110, 0.25);
+  --sidebar-bg: #0C2B29;
+  --sidebar-hover: #13413E;
+  --sidebar-active: #0F766E;
+}
+
+.dark[data-accent="emerald"] {
+  --accent: #14B8A6;
+  --accent-hover: #0D9488;
+  --accent-soft: rgba(20, 184, 166, 0.16);
+}
+
+[data-accent="amber"] {
+  --accent: #B45309;
+  --accent-hover: #92400E;
+  --accent-soft: #FFFBEB;
+  --accent-ring: rgba(180, 83, 9, 0.25);
+  --sidebar-bg: #291B0C;
+  --sidebar-hover: #3D2812;
+  --sidebar-active: #B45309;
+}
+
+.dark[data-accent="amber"] {
+  --accent: #F59E0B;
+  --accent-hover: #D97706;
+  --accent-soft: rgba(245, 158, 11, 0.16);
+}
+
+html {
+  font-family: var(--app-font);
+  font-size: calc(15px * var(--font-scale));
+}
+
+body {
+  font-family: var(--app-font);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-family: 'IBM Plex Mono', var(--app-font);
+}
+
+.font-mono-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-accent {
+  background-color: var(--accent);
+}
+
+.bg-accent:hover {
+  background-color: var(--accent-hover);
+}
+
+.bg-accent-soft {
+  background-color: var(--accent-soft);
+}
+
+.text-accent {
+  color: var(--accent);
+}
+
+.border-accent {
+  border-color: var(--accent);
+}
+
+.bg-sidebar {
+  background-color: var(--sidebar-bg);
+}
+
+.hover-sidebar:hover {
+  background-color: var(--sidebar-hover);
+}
+
+.active-sidebar {
+  background-color: var(--sidebar-active);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  @page {
+    margin: 8mm;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Smooth slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}

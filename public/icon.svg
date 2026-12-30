@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RaHaF_Soft">
+  <rect width="512" height="512" rx="96" fill="#26183D"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" transform="translate(96, 84)">
+    <polygon points="160,12 308,92 308,252 160,332 12,252 12,92" fill="#4B2378" fill-opacity="0.35"/>
+    <polyline points="12,92 160,172 308,92"/>
+    <line x1="160" y1="172" x2="160" y2="332"/>
+    <line x1="72" y1="184" x2="72" y2="238" stroke-width="14"/>
+    <line x1="98" y1="198" x2="98" y2="252" stroke-width="8"/>
+    <line x1="120" y1="210" x2="120" y2="264" stroke-width="14"/>
+    <line x1="204" y1="208" x2="204" y2="262" stroke-width="12"/>
+    <line x1="230" y1="194" x2="230" y2="248" stroke-width="8"/>
+    <line x1="254" y1="180" x2="254" y2="234" stroke-width="14"/>
+  </g>
+</svg>

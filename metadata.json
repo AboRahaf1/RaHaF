@@ -1,0 +1,6 @@
+{
+  "name": "مخزني برو - نظام إدارة المخازن",
+  "description": "نظام ERP متكامل باللغة العربية لإدارة المخازن والأصناف والباركود والفواتير وتقارير الأرباح اليومية والمزامنة السحابية والعمل بدون إنترنت.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
