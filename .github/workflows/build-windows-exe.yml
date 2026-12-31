@@ -1,0 +1,83 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare clean Electron build workspace
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path electron-build/electron | Out-Null
+          New-Item -ItemType Directory -Force -Path electron-build/public | Out-Null
+          Copy-Item -Path electron/main.cjs -Destination electron-build/electron/main.cjs -Force
+          Copy-Item -Path public/pwa-512x512.png -Destination electron-build/public/pwa-512x512.png -Force
+          @'
+          {
+            "name": "rahaf-soft-desktop",
+            "productName": "RaHaF_Soft",
+            "version": "1.0.0",
+            "description": "RaHaF_Soft ERP Desktop Application",
+            "author": "RaHaF_Soft",
+            "main": "electron/main.cjs",
+            "build": {
+              "appId": "com.rahaf.soft",
+              "productName": "RaHaF_Soft",
+              "npmRebuild": false,
+              "directories": {
+                "output": "release"
+              },
+              "files": [
+                "electron/**/*",
+                "public/pwa-512x512.png"
+              ],
+              "win": {
+                "target": [
+                  {
+                    "target": "nsis",
+                    "arch": [ "x64" ]
+                  }
+                ],
+                "icon": "public/pwa-512x512.png"
+              },
+              "nsis": {
+                "oneClick": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "createStartMenuShortcut": true,
+                "shortcutName": "RaHaF_Soft"
+              }
+            }
+          }
+          '@ | Set-Content -Path electron-build/package.json -Encoding UTF8
+
+      - name: Install Electron and Electron Builder
+        working-directory: electron-build
+        run: npm install --no-audit --no-fund --save-dev electron electron-builder
+
+      - name: Build Windows Installer (EXE)
+        working-directory: electron-build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --x64
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaHaF_Soft-Windows-EXE
+          path: electron-build/release/*.exe
+          if-no-files-found: error
+          retention-days: 30

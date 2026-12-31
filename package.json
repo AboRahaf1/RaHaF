@@ -16,12 +16,14 @@
   "build": {
     "appId": "com.rahaf.soft",
     "productName": "RaHaF_Soft",
+    "npmRebuild": false,
     "directories": {
       "output": "release"
     },
     "files": [
       "electron/**/*",
-      "public/pwa-512x512.png"
+      "public/pwa-512x512.png",
+      "!node_modules/**/*"
     ],
     "win": {
       "target": "nsis",
