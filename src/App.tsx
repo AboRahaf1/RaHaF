@@ -20,6 +20,7 @@ import {
   FileText,
   FolderKanban,
   Headphones,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -80,6 +81,7 @@ import { StocktakingView } from './pages/StocktakingView';
 import { BatchesView } from './pages/BatchesView';
 import { PricingLoyaltyView } from './pages/PricingLoyaltyView';
 import { WarrantyView } from './pages/WarrantyView';
+import { RentalsView } from './pages/RentalsView';
 
 type MergedMenuId =
   | 'overview'
@@ -104,7 +106,7 @@ const MERGED_MENUS: MergedMenuDef[] = [
   { id: 'inventory_hub', label: 'المخزون والباركود', icon: Package, items: ['inventory', 'stocktaking', 'batches', 'barcode', 'movements', 'branches', 'manufacturing'] },
   { id: 'commerce_hub', label: 'المبيعات والمشتريات', icon: FileText, items: ['invoices', 'quotations', 'returns', 'crm', 'einvoice'] },
   { id: 'finance_hub', label: 'المالية والمحاسبة', icon: BookOpen, items: ['accounting', 'expenses', 'banking', 'currencies', 'assets'] },
-  { id: 'operations_hub', label: 'الموارد والعمليات', icon: Briefcase, items: ['hr', 'projects', 'warranty'] },
+  { id: 'operations_hub', label: 'الموارد والعمليات', icon: Briefcase, items: ['hr', 'projects', 'warranty', 'rentals'] },
   { id: 'reports_hub', label: 'التقارير والتنبيهات', icon: BarChart3, items: ['reports', 'alerts'] },
   { id: 'system_hub', label: 'الإدارة والنظام', icon: Settings, items: ['settings', 'users', 'backups', 'api', 'support'] },
 ];
@@ -139,6 +141,7 @@ const NAV_ITEMS: Array<{
   { id: 'hr', label: 'الموظفين والرواتب', icon: Briefcase, adminOnly: true },
   { id: 'projects', label: 'المشاريع والمهام', icon: FolderKanban },
   { id: 'warranty', label: 'الصيانة والضمان', icon: Wrench },
+  { id: 'rentals', label: 'الإيجارات والعقود', icon: KeyRound },
   { id: 'reports', label: 'الأرباح والتقارير', icon: BarChart3 },
   { id: 'alerts', label: 'التنبيهات', icon: Bell },
   { id: 'settings', label: 'الإعدادات', icon: Settings },
@@ -556,6 +559,7 @@ const AppShell: React.FC = () => {
           {activeSection === 'hr' && <HrView />}
           {activeSection === 'projects' && <ProjectsView />}
           {activeSection === 'warranty' && <WarrantyView />}
+          {activeSection === 'rentals' && <RentalsView />}
           {activeSection === 'branches' && <BranchesView />}
           {activeSection === 'manufacturing' && <ManufacturingView />}
           {activeSection === 'reports' && <ReportsView />}

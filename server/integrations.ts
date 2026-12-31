@@ -43,7 +43,7 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 
 export interface ConnectorStatus {
   id: string;
-  category: 'tax' | 'messaging' | 'payments' | 'shipping' | 'biometric' | 'banking';
+  category: 'tax' | 'messaging' | 'payments' | 'shipping' | 'biometric' | 'banking' | 'ecommerce';
   name: string;
   configured: boolean;
   requiredEnvVars: string[];
@@ -63,6 +63,7 @@ export function getAllConnectorStatuses(): ConnectorStatus[] {
     { id: 'aramex', category: 'shipping', name: 'شركة الشحن Aramex', vars: ['ARAMEX_USERNAME', 'ARAMEX_PASSWORD', 'ARAMEX_ACCOUNT_NUMBER', 'ARAMEX_ACCOUNT_PIN', 'ARAMEX_ACCOUNT_ENTITY', 'ARAMEX_COUNTRY_CODE'] },
     { id: 'biometric', category: 'biometric', name: 'أجهزة البصمة (ZKTeco / Webhook)', vars: ['BIOMETRIC_SYNC_SECRET'] },
     { id: 'open_banking', category: 'banking', name: 'الربط البنكي المفتوح (Open Banking)', vars: ['OPEN_BANKING_PROVIDER', 'OPEN_BANKING_CLIENT_ID', 'OPEN_BANKING_SECRET'] },
+    { id: 'woocommerce', category: 'ecommerce', name: 'متجر WooCommerce', vars: ['WOOCOMMERCE_URL', 'WOOCOMMERCE_CONSUMER_KEY', 'WOOCOMMERCE_CONSUMER_SECRET'] },
   ];
 
   return defs.map((d) => {
@@ -789,6 +790,155 @@ export function createIntegrationsInternalRouter() {
       });
     } catch {
       res.status(502).json({ ok: false, error: 'تعذر الاتصال بمزود الربط البنكي.' });
+    }
+  });
+
+  // 10) WooCommerce Store Integration (REST API v3)
+  function getSafeWooCommerceBaseUrl(): string | null {
+    const raw = envVal('WOOCOMMERCE_URL');
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        !host ||
+        host === 'localhost' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host === '[::1]' ||
+        host.endsWith('.local') ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        return null;
+      }
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch {
+      return null;
+    }
+  }
+
+  function getWooAuthHeader(): string {
+    const raw = `${envVal('WOOCOMMERCE_CONSUMER_KEY')}:${envVal('WOOCOMMERCE_CONSUMER_SECRET')}`;
+    return `Basic ${Buffer.from(raw).toString('base64')}`;
+  }
+
+  router.post('/woocommerce/test', async (_req: Request, res: Response) => {
+    const reqVars = ['WOOCOMMERCE_URL', 'WOOCOMMERCE_CONSUMER_KEY', 'WOOCOMMERCE_CONSUMER_SECRET'];
+    const missing = missingVars(reqVars);
+    if (missing.length > 0) {
+      respondNotConfigured(res, 'متجر WooCommerce', missing);
+      return;
+    }
+    const baseUrl = getSafeWooCommerceBaseUrl();
+    if (!baseUrl) {
+      res.status(400).json({ ok: false, error: 'قيمة WOOCOMMERCE_URL يجب أن تكون رابط HTTPS خارجي صحيح.' });
+      return;
+    }
+    try {
+      const resp = await fetch(`${baseUrl}/wp-json/wc/v3/products?per_page=1`, {
+        method: 'GET',
+        headers: { Authorization: getWooAuthHeader(), Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) {
+        res.status(resp.status).json({ ok: false, error: 'تعذر التحقق من اتصال متجر WooCommerce.' });
+        return;
+      }
+      res.json({ ok: true, provider: 'woocommerce', message: 'تم الاتصال بمتجر WooCommerce بنجاح.' });
+    } catch {
+      res.status(502).json({ ok: false, error: 'تعذر الوصول إلى خادم متجر WooCommerce.' });
+    }
+  });
+
+  router.post('/woocommerce/products', async (_req: Request, res: Response) => {
+    const reqVars = ['WOOCOMMERCE_URL', 'WOOCOMMERCE_CONSUMER_KEY', 'WOOCOMMERCE_CONSUMER_SECRET'];
+    const missing = missingVars(reqVars);
+    if (missing.length > 0) {
+      respondNotConfigured(res, 'متجر WooCommerce', missing);
+      return;
+    }
+    const baseUrl = getSafeWooCommerceBaseUrl();
+    if (!baseUrl) {
+      res.status(400).json({ ok: false, error: 'قيمة WOOCOMMERCE_URL يجب أن تكون رابط HTTPS خارجي صحيح.' });
+      return;
+    }
+    try {
+      const resp = await fetch(`${baseUrl}/wp-json/wc/v3/products?per_page=50`, {
+        method: 'GET',
+        headers: { Authorization: getWooAuthHeader(), Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!resp.ok) {
+        res.status(resp.status).json({ ok: false, error: 'رفض متجر WooCommerce طلب جلب المنتجات.' });
+        return;
+      }
+      const rawList = (await resp.json().catch(() => [])) as Array<Record<string, unknown>>;
+      const products = (Array.isArray(rawList) ? rawList : []).slice(0, 50).map((item) => {
+        const cats = Array.isArray(item.categories) ? item.categories : [];
+        const firstCat = cats[0] && typeof cats[0] === 'object' ? clampStr((cats[0] as Record<string, unknown>).name, 80) : '';
+        return {
+          id: String(item.id ?? ''),
+          name: clampStr(item.name, 160),
+          sku: clampStr(item.sku, 64),
+          price: clampNum(item.price, 0, 100000000, 0),
+          stockQty: clampNum(item.stock_quantity, 0, 10000000, 0),
+          category: firstCat || 'متجر WooCommerce',
+          status: clampStr(item.status, 24) || 'publish',
+        };
+      });
+      res.json({ ok: true, provider: 'woocommerce', products });
+    } catch {
+      res.status(502).json({ ok: false, error: 'تعذر جلب المنتجات من متجر WooCommerce.' });
+    }
+  });
+
+  router.post('/woocommerce/orders', async (_req: Request, res: Response) => {
+    const reqVars = ['WOOCOMMERCE_URL', 'WOOCOMMERCE_CONSUMER_KEY', 'WOOCOMMERCE_CONSUMER_SECRET'];
+    const missing = missingVars(reqVars);
+    if (missing.length > 0) {
+      respondNotConfigured(res, 'متجر WooCommerce', missing);
+      return;
+    }
+    const baseUrl = getSafeWooCommerceBaseUrl();
+    if (!baseUrl) {
+      res.status(400).json({ ok: false, error: 'قيمة WOOCOMMERCE_URL يجب أن تكون رابط HTTPS خارجي صحيح.' });
+      return;
+    }
+    try {
+      const resp = await fetch(`${baseUrl}/wp-json/wc/v3/orders?per_page=25&orderby=date&order=desc`, {
+        method: 'GET',
+        headers: { Authorization: getWooAuthHeader(), Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!resp.ok) {
+        res.status(resp.status).json({ ok: false, error: 'رفض متجر WooCommerce طلب جلب الطلبات.' });
+        return;
+      }
+      const rawList = (await resp.json().catch(() => [])) as Array<Record<string, unknown>>;
+      const orders = (Array.isArray(rawList) ? rawList : []).slice(0, 25).map((ord) => {
+        const billing = ord.billing && typeof ord.billing === 'object' ? (ord.billing as Record<string, unknown>) : {};
+        const first = clampStr(billing.first_name, 60);
+        const last = clampStr(billing.last_name, 60);
+        const lineItems = Array.isArray(ord.line_items) ? ord.line_items : [];
+        return {
+          id: String(ord.id ?? ''),
+          number: clampStr(ord.number, 40) || String(ord.id ?? ''),
+          status: clampStr(ord.status, 32) || 'pending',
+          total: clampNum(ord.total, 0, 100000000, 0),
+          currency: clampStr(ord.currency, 8) || '',
+          customerName: `${first} ${last}`.trim() || 'عميل المتجر',
+          dateCreated: clampStr(ord.date_created, 24),
+          itemsCount: lineItems.length,
+        };
+      });
+      res.json({ ok: true, provider: 'woocommerce', orders });
+    } catch {
+      res.status(502).json({ ok: false, error: 'تعذر جلب الطلبات من متجر WooCommerce.' });
     }
   });
 

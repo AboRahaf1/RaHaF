@@ -33,6 +33,16 @@ export interface ActivationCode {
   updatedAt?: Timestamp | null;
 }
 
+export interface ProductVariant {
+  id: string;
+  color: string;
+  size: string;
+  quantity: number;
+  price: number;
+  barcode: string;
+  sku: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -46,6 +56,7 @@ export interface Product {
   minStock: number;
   supplier: string;
   notes: string;
+  variants?: ProductVariant[];
   ownerId: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -797,6 +808,29 @@ export interface WarrantyTicketRecord {
   updatedAt?: Timestamp | null;
 }
 
+export type RentalPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type RentalStatus = 'active' | 'returned' | 'overdue' | 'cancelled';
+
+export interface RentalContractRecord {
+  id: string;
+  contractNumber: string;
+  customerName: string;
+  phone: string;
+  assetName: string;
+  category: string;
+  period: RentalPeriod;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  rentAmount: number;
+  depositAmount: number;
+  paidAmount: number;
+  status: RentalStatus;
+  notes: string;
+  ownerId: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export type NavSection =
   | 'dashboard'
   | 'pos'
@@ -820,6 +854,7 @@ export type NavSection =
   | 'hr'
   | 'projects'
   | 'warranty'
+  | 'rentals'
   | 'branches'
   | 'manufacturing'
   | 'reports'

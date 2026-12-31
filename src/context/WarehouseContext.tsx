@@ -999,7 +999,21 @@ export const WarehouseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!user || !workspaceId) throw new Error('غير مصرح');
       const id = existingId || makeSafeId('prd');
       const ref = wsDoc(workspaceId, 'products', id);
-      const payload = {
+      const cleanVariants = Array.isArray(data.variants)
+        ? data.variants
+            .slice(0, 50)
+            .filter((v) => v && (String(v.color || '').trim() || String(v.size || '').trim()))
+            .map((v, idx) => ({
+              id: /^[a-zA-Z0-9_\-]+$/.test(String(v.id || '')) ? String(v.id) : makeSafeId(`var${idx}`),
+              color: clampStr(String(v.color || ''), 40),
+              size: clampStr(String(v.size || ''), 40),
+              quantity: clampNum(v.quantity, 0, 10000000),
+              price: clampNum(v.price, 0, 100000000),
+              barcode: clampStr(String(v.barcode || ''), 64),
+              sku: clampStr(String(v.sku || ''), 64),
+            }))
+        : undefined;
+      const payload: Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
         name: clampStr(data.name, 160),
         sku: clampStr(data.sku || id.toUpperCase(), 64),
         barcode: clampStr(data.barcode, 64),
@@ -1011,6 +1025,7 @@ export const WarehouseProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         minStock: clampNum(data.minStock, 0, 10000000),
         supplier: clampStr(data.supplier, 120),
         notes: clampStr(data.notes, 1000),
+        ...(cleanVariants !== undefined ? { variants: cleanVariants } : {}),
       };
 
       try {

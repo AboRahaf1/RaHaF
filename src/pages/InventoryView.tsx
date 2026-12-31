@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useWarehouse } from '../context/WarehouseContext';
 import { useErp } from '../context/ErpContext';
-import type { Product } from '../types';
+import type { Product, ProductVariant } from '../types';
 import {
   downloadProductImportTemplate,
   exportProductsToExcel,
@@ -39,6 +39,13 @@ const EMPTY_FORM = {
   supplier: '',
   notes: '',
 };
+
+const QUICK_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '38', '39', '40', '41', '42', '43', '44'];
+const QUICK_COLORS = ['أسود', 'أبيض', 'أزرق', 'أحمر', 'أخضر', 'رمادي', 'بيج', 'بني'];
+
+function makeVariantId() {
+  return `var_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
 
 export const InventoryView: React.FC = () => {
   const {
@@ -69,6 +76,12 @@ export const InventoryView: React.FC = () => {
   const [barcodePreview, setBarcodePreview] = useState<Product | null>(null);
   const [bulkPriceOpen, setBulkPriceOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [variants, setVariants] = useState<ProductVariant[]>([]);
+  const [varColor, setVarColor] = useState('');
+  const [varSize, setVarSize] = useState('');
+  const [varQty, setVarQty] = useState(1);
+  const [varPrice, setVarPrice] = useState(0);
+  const [varBarcode, setVarBarcode] = useState('');
 
   const lowStockCount = useMemo(
     () => products.filter((p) => p.quantity <= p.minStock).length,
@@ -95,6 +108,7 @@ export const InventoryView: React.FC = () => {
           minStock: u.product.minStock,
           supplier: u.product.supplier,
           notes: u.product.notes,
+          variants: u.product.variants,
         },
         u.product.id
       );
@@ -167,6 +181,12 @@ export const InventoryView: React.FC = () => {
       minStock: settings.defaultMinStock,
       barcode: `622${String(Date.now()).slice(-10)}`,
     });
+    setVariants([]);
+    setVarColor('');
+    setVarSize('');
+    setVarQty(1);
+    setVarPrice(0);
+    setVarBarcode('');
     setShowModal(true);
   };
 
@@ -185,7 +205,42 @@ export const InventoryView: React.FC = () => {
       supplier: p.supplier,
       notes: p.notes,
     });
+    setVariants(Array.isArray(p.variants) ? p.variants.map((v) => ({ ...v })) : []);
+    setVarColor('');
+    setVarSize('');
+    setVarQty(1);
+    setVarPrice(0);
+    setVarBarcode('');
     setShowModal(true);
+  };
+
+  const addVariantRow = () => {
+    if (!varColor.trim() && !varSize.trim()) {
+      pushToast('بيانات ناقصة', 'أدخل اللون أو المقاس أولاً.', 'warning');
+      return;
+    }
+    if (variants.length >= 50) {
+      pushToast('الحد الأقصى', 'يمكنك إضافة حتى 50 مقاس/لون للصنف الواحد.', 'warning');
+      return;
+    }
+    const next: ProductVariant = {
+      id: makeVariantId(),
+      color: varColor.trim(),
+      size: varSize.trim(),
+      quantity: Math.max(0, Number(varQty || 0)),
+      price: Math.max(0, Number(varPrice || 0)),
+      barcode: varBarcode.trim(),
+      sku: '',
+    };
+    setVariants((prev) => [...prev, next]);
+    setVarSize('');
+    setVarBarcode('');
+  };
+
+  const syncQtyFromVariants = () => {
+    const total = variants.reduce((s, v) => s + Number(v.quantity || 0), 0);
+    setForm((prev) => ({ ...prev, quantity: total }));
+    pushToast('تم تحديث الكمية', `إجمالي كميات المقاسات والألوان: ${total}`, 'info');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -193,7 +248,7 @@ export const InventoryView: React.FC = () => {
     if (!form.name.trim()) return;
     setSaving(true);
     try {
-      await saveProduct(form, editing?.id);
+      await saveProduct({ ...form, variants }, editing?.id);
       setShowModal(false);
     } finally {
       setSaving(false);
@@ -368,6 +423,23 @@ export const InventoryView: React.FC = () => {
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[260px]">
                         {p.sku}{p.notes ? ` · ${p.notes}` : ''}
                       </p>
+                      {Array.isArray(p.variants) && p.variants.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {p.variants.slice(0, 4).map((v) => (
+                            <span
+                              key={v.id}
+                              className="rounded bg-slate-100 dark:bg-[#231D32] px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-300"
+                            >
+                              {[v.color, v.size].filter(Boolean).join(' / ')} ({v.quantity})
+                            </span>
+                          ))}
+                          {p.variants.length > 4 && (
+                            <span className="text-[10px] text-slate-500 px-1 py-0.5">
+                              +{p.variants.length - 4}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 font-mono-num text-xs text-slate-600 dark:text-slate-300">
                       {p.barcode || '—'}
@@ -481,7 +553,7 @@ export const InventoryView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto" dir="rtl">
           <form
             onSubmit={handleSubmit}
-            className="w-full max-w-xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#171321] p-6 space-y-4"
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#171321] p-6 space-y-4 my-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
@@ -607,6 +679,148 @@ export const InventoryView: React.FC = () => {
                   placeholder="تفاصيل الضمان، الرف، تاريخ الصلاحية، إلخ..."
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-accent"
                 />
+              </div>
+
+              {/* Product Variants (Sizes & Colors) */}
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#120F1B] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">
+                      المقاسات والألوان (اختياري) — {variants.length} متغير
+                    </p>
+                    <p className="text-[11px] text-slate-500">أضف مقاسات وألوان متعددة لنفس الصنف مع كمية وسعر/باركود اختياري لكل متغير.</p>
+                  </div>
+                  {variants.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={syncQtyFromVariants}
+                      className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
+                    >
+                      جمع الكميات ({variants.reduce((s, v) => s + Number(v.quantity || 0), 0)})
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setVarColor(c)}
+                        className={`rounded px-2 py-0.5 text-[10px] border transition ${
+                          varColor === c
+                            ? 'border-accent bg-accent text-white'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171321] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_SIZES.map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setVarSize(sz)}
+                        className={`rounded px-2 py-0.5 text-[10px] font-mono-num border transition ${
+                          varSize === sz
+                            ? 'border-accent bg-accent text-white'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#171321] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
+                  <input
+                    value={varColor}
+                    onChange={(e) => setVarColor(e.target.value)}
+                    placeholder="اللون"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-2.5 py-1.5"
+                  />
+                  <input
+                    value={varSize}
+                    onChange={(e) => setVarSize(e.target.value)}
+                    placeholder="المقاس"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={varQty}
+                    onChange={(e) => setVarQty(Number(e.target.value))}
+                    placeholder="الكمية"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-2.5 py-1.5 font-mono-num"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={varPrice || ''}
+                    onChange={(e) => setVarPrice(Number(e.target.value))}
+                    placeholder="سعر خاص"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-2.5 py-1.5 font-mono-num"
+                  />
+                  <input
+                    value={varBarcode}
+                    onChange={(e) => setVarBarcode(e.target.value)}
+                    placeholder="باركود فرعي"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D0B14] px-2.5 py-1.5 font-mono-num"
+                  />
+                  <button
+                    type="button"
+                    onClick={addVariantRow}
+                    className="rounded-lg bg-sidebar text-white px-2.5 py-1.5 font-semibold inline-flex items-center justify-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" />إضافة
+                  </button>
+                </div>
+
+                {variants.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#171321]">
+                    {variants.map((v, idx) => (
+                      <div key={v.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="font-semibold">{v.color || '—'}</span>
+                          <span className="text-slate-400">/</span>
+                          <span className="font-mono-num">{v.size || '—'}</span>
+                          {v.price > 0 && (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-mono-num">
+                              {v.price.toLocaleString('en-US')} {settings.currency}
+                            </span>
+                          )}
+                          {v.barcode && <span className="text-[10px] font-mono-num text-slate-400">{v.barcode}</span>}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="number"
+                            min={0}
+                            value={v.quantity}
+                            onChange={(e) => {
+                              const nextQty = Math.max(0, Number(e.target.value || 0));
+                              setVariants((prev) => prev.map((row, i) => (i === idx ? { ...row, quantity: nextQty } : row)));
+                            }}
+                            aria-label="كمية المتغير"
+                            className="w-16 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0D0B14] px-1.5 py-0.5 text-center font-mono-num text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setVariants((prev) => prev.filter((_, i) => i !== idx))}
+                            aria-label="حذف المتغير"
+                            className="p-1 text-slate-400 hover:text-red-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

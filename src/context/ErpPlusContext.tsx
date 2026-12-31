@@ -36,6 +36,9 @@ import type {
   ProductBatchRecord,
   RecurringFrequency,
   RecurringInvoiceRecord,
+  RentalContractRecord,
+  RentalPeriod,
+  RentalStatus,
   StocktakeItem,
   StocktakeRecord,
   WarrantyStatus,
@@ -83,6 +86,7 @@ export interface ErpPlusContextValue {
   leaves: LeaveRequestRecord[];
   employeeLoans: EmployeeLoanRecord[];
   warrantyTickets: WarrantyTicketRecord[];
+  rentals: RentalContractRecord[];
 
   openShift: (openingCash: number, notes: string) => Promise<void>;
   closeShift: (shift: CashShiftRecord, expectedCash: number, closingCash: number, notes: string) => Promise<void>;
@@ -175,6 +179,23 @@ export interface ErpPlusContextValue {
   }) => Promise<void>;
   updateWarrantyStatus: (id: string, status: WarrantyStatus) => Promise<void>;
   deleteWarrantyTicket: (id: string) => Promise<void>;
+
+  createRentalContract: (input: {
+    customerName: string;
+    phone: string;
+    assetName: string;
+    category: string;
+    period: RentalPeriod;
+    startDate: string;
+    endDate: string;
+    rentAmount: number;
+    depositAmount: number;
+    paidAmount: number;
+    notes: string;
+  }) => Promise<void>;
+  recordRentalPayment: (contract: RentalContractRecord, amount: number) => Promise<void>;
+  updateRentalStatus: (id: string, status: RentalStatus) => Promise<void>;
+  deleteRentalContract: (id: string) => Promise<void>;
 }
 
 const ErpPlusContext = createContext<ErpPlusContextValue | null>(null);
@@ -196,6 +217,7 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [leaves, setLeaves] = useState<LeaveRequestRecord[]>([]);
   const [employeeLoans, setEmployeeLoans] = useState<EmployeeLoanRecord[]>([]);
   const [warrantyTickets, setWarrantyTickets] = useState<WarrantyTicketRecord[]>([]);
+  const [rentals, setRentals] = useState<RentalContractRecord[]>([]);
 
   useEffect(() => {
     if (!authReady || !user?.uid || !isActiveMember || !workspaceId) {
@@ -212,6 +234,7 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setLeaves([]);
       setEmployeeLoans([]);
       setWarrantyTickets([]);
+      setRentals([]);
       return;
     }
 
@@ -227,6 +250,7 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
       onSnapshot(query(wsCol(workspaceId, 'costCenters'), limit(80)), (s) => setCostCenters(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CostCenterRecord, 'id'>) })).sort((a, b) => a.code.localeCompare(b.code))), (e) => handleFirestoreError(e, OperationType.LIST, `${base}/costCenters`)),
       onSnapshot(query(wsCol(workspaceId, 'recurringInvoices'), limit(100)), (s) => setRecurringInvoices(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RecurringInvoiceRecord, 'id'>) })).sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate))), (e) => handleFirestoreError(e, OperationType.LIST, `${base}/recurringInvoices`)),
       onSnapshot(query(wsCol(workspaceId, 'warrantyTickets'), limit(200)), (s) => setWarrantyTickets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WarrantyTicketRecord, 'id'>) })).sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt))), (e) => handleFirestoreError(e, OperationType.LIST, `${base}/warrantyTickets`)),
+      onSnapshot(query(wsCol(workspaceId, 'rentals'), limit(200)), (s) => setRentals(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RentalContractRecord, 'id'>) })).sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt))), (e) => handleFirestoreError(e, OperationType.LIST, `${base}/rentals`)),
     ];
 
     if (isManager) {
@@ -690,6 +714,55 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await deleteDoc(wsDoc(workspaceId, 'warrantyTickets', id));
   }, [workspaceId]);
 
+  // ---------- Rentals & Leases ----------
+  const createRentalContract: ErpPlusContextValue['createRentalContract'] = useCallback(async (input) => {
+    if (!user || !workspaceId) return;
+    const today = formatDateKey();
+    const contractNumber = `RNT-${today.replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(input.startDate) ? input.startDate : today;
+    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(input.endDate) ? input.endDate : advanceDate(startDate, input.period);
+    await setDoc(wsDoc(workspaceId, 'rentals', makeSafeId('rnt')), {
+      contractNumber,
+      customerName: clampStr(input.customerName, 140),
+      phone: clampStr(input.phone, 40),
+      assetName: clampStr(input.assetName, 160),
+      category: clampStr(input.category || 'أخرى', 60),
+      period: input.period,
+      startDate,
+      endDate,
+      rentAmount: clampNum(input.rentAmount, 0),
+      depositAmount: clampNum(input.depositAmount, 0),
+      paidAmount: clampNum(input.paidAmount, 0),
+      status: endDate < today ? 'overdue' : 'active',
+      notes: clampStr(input.notes, 500),
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    pushToast('تم إنشاء عقد الإيجار', `رقم العقد: ${contractNumber}`, 'success');
+  }, [user, workspaceId, pushToast]);
+
+  const recordRentalPayment = useCallback(async (contract: RentalContractRecord, amount: number) => {
+    if (!workspaceId) return;
+    const add = clampNum(amount, 0.01);
+    const nextPaid = clampNum(Number((Number(contract.paidAmount || 0) + add).toFixed(2)), 0, 100000000);
+    await updateDoc(wsDoc(workspaceId, 'rentals', contract.id), {
+      paidAmount: nextPaid,
+      updatedAt: serverTimestamp(),
+    });
+    pushToast('تم تسجيل الدفعة', `إجمالي المدفوع الآن: ${nextPaid}`, 'success');
+  }, [workspaceId, pushToast]);
+
+  const updateRentalStatus = useCallback(async (id: string, status: RentalStatus) => {
+    if (!workspaceId) return;
+    await updateDoc(wsDoc(workspaceId, 'rentals', id), { status, updatedAt: serverTimestamp() });
+  }, [workspaceId]);
+
+  const deleteRentalContract = useCallback(async (id: string) => {
+    if (!workspaceId) return;
+    await deleteDoc(wsDoc(workspaceId, 'rentals', id));
+  }, [workspaceId]);
+
   return (
     <ErpPlusContext.Provider
       value={{
@@ -706,6 +779,7 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
         leaves,
         employeeLoans,
         warrantyTickets,
+        rentals,
         openShift,
         closeShift,
         deleteShift,
@@ -740,6 +814,10 @@ export const ErpPlusProvider: React.FC<{ children: React.ReactNode }> = ({ child
         createWarrantyTicket,
         updateWarrantyStatus,
         deleteWarrantyTicket,
+        createRentalContract,
+        recordRentalPayment,
+        updateRentalStatus,
+        deleteRentalContract,
       }}
     >
       {children}

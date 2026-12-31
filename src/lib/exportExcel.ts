@@ -1135,3 +1135,42 @@ export function exportFullErpWorkbook(data: {
   saveWorkbook(wb, `rahaf-full-erp-export-${new Date().toISOString().slice(0, 10)}`);
 }
 
+export function exportRentalsToExcel(
+  rentals: Array<{
+    contractNumber: string;
+    customerName: string;
+    phone: string;
+    assetName: string;
+    category: string;
+    periodLabel: string;
+    startDate: string;
+    endDate: string;
+    rentAmount: number;
+    depositAmount: number;
+    paidAmount: number;
+    statusLabel: string;
+    notes: string;
+  }>,
+  currency: string
+) {
+  const rows = rentals.map((r) => ({
+    'رقم العقد': r.contractNumber,
+    'العميل / المستأجر': r.customerName,
+    'الهاتف': r.phone,
+    'الأصل / المعدة': r.assetName,
+    'التصنيف': r.category,
+    'الفترة': r.periodLabel,
+    'تاريخ البداية': r.startDate,
+    'تاريخ الانتهاء': r.endDate,
+    [`قيمة الإيجار (${currency})`]: Number(r.rentAmount.toFixed(2)),
+    [`التأمين (${currency})`]: Number(r.depositAmount.toFixed(2)),
+    [`المدفوع (${currency})`]: Number(r.paidAmount.toFixed(2)),
+    [`المتبقي (${currency})`]: Number(Math.max(0, r.rentAmount - r.paidAmount).toFixed(2)),
+    'الحالة': r.statusLabel,
+    'ملاحظات': r.notes,
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'عقود الإيجارات');
+  saveWorkbook(wb, `rahaf-rentals-${new Date().toISOString().slice(0, 10)}`);
+}

@@ -95,29 +95,29 @@ service cloud.firestore {
 
     function isValidPermissionsList(perms) {
       return perms is list
-        && perms.size() <= 31
+        && perms.size() <= 32
         && perms.hasOnly([
           'dashboard', 'pos', 'shifts', 'inventory', 'stocktaking', 'batches', 'barcode', 'invoices',
           'quotations', 'returns', 'movements', 'crm', 'loyalty', 'expenses', 'accounting', 'einvoice',
-          'banking', 'currencies', 'assets', 'hr', 'projects', 'warranty', 'branches', 'manufacturing',
+          'banking', 'currencies', 'assets', 'hr', 'projects', 'warranty', 'rentals', 'branches', 'manufacturing',
           'reports', 'alerts', 'backups', 'users', 'api', 'support', 'settings'
         ]);
     }
 
     function isValidStaffPermissionsList(perms) {
       return perms is list
-        && perms.size() <= 29
+        && perms.size() <= 30
         && perms.hasOnly([
           'dashboard', 'pos', 'shifts', 'inventory', 'stocktaking', 'batches', 'barcode', 'invoices',
           'quotations', 'returns', 'movements', 'crm', 'loyalty', 'expenses', 'accounting', 'einvoice',
-          'banking', 'currencies', 'assets', 'hr', 'projects', 'warranty', 'branches', 'manufacturing',
+          'banking', 'currencies', 'assets', 'hr', 'projects', 'warranty', 'rentals', 'branches', 'manufacturing',
           'reports', 'alerts', 'backups', 'support', 'settings'
         ]);
     }
 
     function isValidActionPermissionsList(actions) {
       return actions is list
-        && actions.size() <= 121
+        && actions.size() <= 127
         && (actions.size() == 0 || actions[0] is string)
         && actions.hasOnly([
           'dashboard:view', 'pos:view', 'pos:create', 'pos:print',
@@ -143,6 +143,7 @@ service cloud.firestore {
           'hr:view', 'hr:create', 'hr:edit', 'hr:delete', 'hr:print', 'hr:export',
           'projects:view', 'projects:create', 'projects:edit', 'projects:delete',
           'warranty:view', 'warranty:create', 'warranty:edit', 'warranty:delete', 'warranty:print',
+          'rentals:view', 'rentals:create', 'rentals:edit', 'rentals:delete', 'rentals:print', 'rentals:export',
           'reports:view', 'reports:print', 'reports:export',
           'alerts:view', 'alerts:edit', 'alerts:delete',
           'settings:view', 'settings:edit',
@@ -155,7 +156,7 @@ service cloud.firestore {
 
     function isValidStaffActionPermissionsList(actions) {
       return actions is list
-        && actions.size() <= 113
+        && actions.size() <= 119
         && (actions.size() == 0 || actions[0] is string)
         && actions.hasOnly([
           'dashboard:view', 'pos:view', 'pos:create', 'pos:print',
@@ -181,6 +182,7 @@ service cloud.firestore {
           'hr:view', 'hr:create', 'hr:edit', 'hr:delete', 'hr:print', 'hr:export',
           'projects:view', 'projects:create', 'projects:edit', 'projects:delete',
           'warranty:view', 'warranty:create', 'warranty:edit', 'warranty:delete', 'warranty:print',
+          'rentals:view', 'rentals:create', 'rentals:edit', 'rentals:delete', 'rentals:print', 'rentals:export',
           'reports:view', 'reports:print', 'reports:export',
           'alerts:view', 'alerts:edit', 'alerts:delete',
           'settings:view', 'settings:edit',
@@ -231,6 +233,25 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProductVariantMap(v) {
+      return v is map
+        && v.keys().hasAll(['id', 'color', 'size', 'quantity', 'price', 'barcode', 'sku'])
+        && v.keys().hasOnly(['id', 'color', 'size', 'quantity', 'price', 'barcode', 'sku'])
+        && isValidId(v.id)
+        && v.color is string && v.color.size() <= 40
+        && v.size is string && v.size.size() <= 40
+        && v.quantity is number && v.quantity >= 0 && v.quantity <= 10000000
+        && v.price is number && v.price >= 0 && v.price <= 100000000
+        && v.barcode is string && v.barcode.size() <= 64
+        && v.sku is string && v.sku.size() <= 64;
+    }
+
+    function isValidProductVariantsList(variants) {
+      return variants is list
+        && variants.size() <= 50
+        && (variants.size() == 0 || isValidProductVariantMap(variants[0]));
+    }
+
     function isValidProduct(data) {
       return data.keys().hasAll([
           'name', 'sku', 'barcode', 'category', 'unit', 'buyPrice', 'sellPrice',
@@ -238,7 +259,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'name', 'sku', 'barcode', 'category', 'unit', 'buyPrice', 'sellPrice',
-          'quantity', 'minStock', 'supplier', 'notes', 'ownerId', 'createdAt', 'updatedAt'
+          'quantity', 'minStock', 'supplier', 'notes', 'variants', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
         && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64
@@ -251,6 +272,7 @@ service cloud.firestore {
         && data.minStock is number && data.minStock >= 0 && data.minStock <= 10000000
         && data.supplier is string && data.supplier.size() <= 120
         && data.notes is string && data.notes.size() <= 1000
+        && (!('variants' in data) || isValidProductVariantsList(data.variants))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1144,6 +1166,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRentalContract(data) {
+      return data.keys().hasAll([
+          'contractNumber', 'customerName', 'phone', 'assetName', 'category',
+          'period', 'startDate', 'endDate', 'rentAmount', 'depositAmount', 'paidAmount',
+          'status', 'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'contractNumber', 'customerName', 'phone', 'assetName', 'category',
+          'period', 'startDate', 'endDate', 'rentAmount', 'depositAmount', 'paidAmount',
+          'status', 'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.contractNumber is string && data.contractNumber.size() >= 1 && data.contractNumber.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140
+        && data.phone is string && data.phone.size() <= 40
+        && data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.period in ['daily', 'weekly', 'monthly', 'yearly']
+        && isValidDateKey(data.startDate)
+        && isValidDateKey(data.endDate)
+        && data.rentAmount is number && data.rentAmount >= 0 && data.rentAmount <= 100000000
+        && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 100000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000
+        && data.status in ['active', 'returned', 'overdue', 'cancelled']
+        && data.notes is string && data.notes.size() <= 500
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Rules ----------
 
     match /users/{userId} {
@@ -1289,7 +1340,7 @@ service cloud.firestore {
           && (
             (isWorkspaceManager(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'sku', 'barcode', 'category', 'unit', 'buyPrice', 'sellPrice',
-              'quantity', 'minStock', 'supplier', 'notes', 'updatedAt'
+              'quantity', 'minStock', 'supplier', 'notes', 'variants', 'updatedAt'
             ])) ||
             (isWorkspaceCashierOrAbove(workspaceId) && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']))
           );
@@ -1846,6 +1897,23 @@ service cloud.firestore {
           && isValidWarrantyTicket(incoming()) && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
         allow delete: if isValidWorkspaceId(workspaceId) && isValidId(ticketId) && isWorkspaceManager(workspaceId);
+      }
+
+      match /rentals/{rentalId} {
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(rentalId) && isWorkspaceActiveMember(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && isWorkspaceActiveMember(workspaceId) && resource.data.status in ['active', 'returned', 'overdue', 'cancelled'];
+        allow create: if isValidWorkspaceId(workspaceId) && isValidId(rentalId) && isWorkspaceCashierOrAbove(workspaceId)
+          && isValidRentalContract(incoming()) && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidWorkspaceId(workspaceId) && isValidId(rentalId) && isWorkspaceCashierOrAbove(workspaceId)
+          && isValidRentalContract(incoming()) && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName', 'phone', 'assetName', 'category', 'period',
+            'startDate', 'endDate', 'rentAmount', 'depositAmount', 'paidAmount',
+            'status', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(rentalId) && isWorkspaceManager(workspaceId);
       }
     }
 

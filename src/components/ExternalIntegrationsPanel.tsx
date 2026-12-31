@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
   Truck,
   XCircle,
@@ -20,11 +21,32 @@ import { auth } from '../lib/firebase';
 
 interface ConnectorStatus {
   id: string;
-  category: 'tax' | 'messaging' | 'payments' | 'shipping' | 'biometric' | 'banking';
+  category: 'tax' | 'messaging' | 'payments' | 'shipping' | 'biometric' | 'banking' | 'ecommerce';
   name: string;
   configured: boolean;
   requiredEnvVars: string[];
   missingEnvVars: string[];
+}
+
+interface WooProductItem {
+  id: string;
+  name: string;
+  sku: string;
+  price: number;
+  stockQty: number;
+  category: string;
+  status: string;
+}
+
+interface WooOrderItem {
+  id: string;
+  number: string;
+  status: string;
+  total: number;
+  currency: string;
+  customerName: string;
+  dateCreated: string;
+  itemsCount: number;
 }
 
 interface BiometricPunch {
@@ -44,6 +66,7 @@ const CAT_META: Record<ConnectorStatus['category'], { label: string; icon: React
   shipping: { label: 'شركات الشحن', icon: Truck },
   biometric: { label: 'أجهزة البصمة', icon: Fingerprint },
   banking: { label: 'الربط البنكي المفتوح', icon: Landmark },
+  ecommerce: { label: 'المتاجر الإلكترونية', icon: ShoppingBag },
 };
 
 async function authFetch(path: string, init?: RequestInit) {
@@ -62,7 +85,7 @@ async function authFetch(path: string, init?: RequestInit) {
 }
 
 export const ExternalIntegrationsPanel: React.FC = () => {
-  const { settings, pushToast } = useWarehouse();
+  const { settings, products, saveProduct, pushToast } = useWarehouse();
   const { logAttendance } = useErpPlus();
 
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
@@ -102,6 +125,8 @@ export const ExternalIntegrationsPanel: React.FC = () => {
   const [zatcaHash, setZatcaHash] = useState('');
   const [zatcaXmlB64, setZatcaXmlB64] = useState('');
   const [etaDocJson, setEtaDocJson] = useState('');
+  const [wooProducts, setWooProducts] = useState<WooProductItem[]>([]);
+  const [wooOrders, setWooOrders] = useState<WooOrderItem[]>([]);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -194,6 +219,74 @@ export const ExternalIntegrationsPanel: React.FC = () => {
   const dismissPunch = async (id: string) => {
     await authFetch(`/api/internal/integrations/biometric/punches/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
     setPunches((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const fetchWooProducts = async () => {
+    setBusyId('woo_products');
+    setActionResult('');
+    try {
+      const res = await authFetch('/api/internal/integrations/woocommerce/products', { method: 'POST' });
+      if (res.ok && Array.isArray(res.data?.products)) {
+        setWooProducts(res.data.products);
+        setActionResult(`تم جلب ${res.data.products.length} منتج من متجر WooCommerce.`);
+      } else {
+        const miss = Array.isArray(res.data?.missingEnvVars) ? ` (${res.data.missingEnvVars.join(', ')})` : '';
+        setActionResult(`${res.data?.error || 'تعذر جلب المنتجات.'}${miss}`);
+      }
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const fetchWooOrders = async () => {
+    setBusyId('woo_orders');
+    setActionResult('');
+    try {
+      const res = await authFetch('/api/internal/integrations/woocommerce/orders', { method: 'POST' });
+      if (res.ok && Array.isArray(res.data?.orders)) {
+        setWooOrders(res.data.orders);
+        setActionResult(`تم جلب ${res.data.orders.length} طلب من متجر WooCommerce.`);
+      } else {
+        const miss = Array.isArray(res.data?.missingEnvVars) ? ` (${res.data.missingEnvVars.join(', ')})` : '';
+        setActionResult(`${res.data?.error || 'تعذر جلب الطلبات.'}${miss}`);
+      }
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const importWooProductsToInventory = async () => {
+    if (wooProducts.length === 0) return;
+    setBusyId('woo_import');
+    let imported = 0;
+    let skipped = 0;
+    try {
+      const existingSkus = new Set(products.map((p) => (p.sku || '').toLowerCase()).filter(Boolean));
+      for (const wp of wooProducts) {
+        const sku = wp.sku || `WC-${wp.id}`;
+        if (existingSkus.has(sku.toLowerCase())) {
+          skipped += 1;
+          continue;
+        }
+        await saveProduct({
+          name: wp.name || `منتج ${wp.id}`,
+          sku,
+          barcode: sku,
+          category: wp.category || 'متجر WooCommerce',
+          unit: 'قطعة',
+          buyPrice: 0,
+          sellPrice: Number(wp.price || 0),
+          quantity: Number(wp.stockQty || 0),
+          minStock: settings.defaultMinStock || 5,
+          supplier: 'WooCommerce',
+          notes: `مستورد من متجر WooCommerce (#${wp.id})`,
+        });
+        imported += 1;
+      }
+      pushToast('تمت مزامنة المنتجات', `تم استيراد ${imported} صنف جديد${skipped > 0 ? ` وتخطي ${skipped} موجود مسبقاً` : ''}.`, 'success');
+    } finally {
+      setBusyId('');
+    }
   };
 
   const readyCount = connectors.filter((c) => c.configured).length;
@@ -304,6 +397,16 @@ export const ExternalIntegrationsPanel: React.FC = () => {
                   className="w-full rounded-lg bg-sidebar text-white py-1.5 text-xs font-semibold disabled:opacity-50"
                 >
                   فحص جاهزية الربط البنكي
+                </button>
+              )}
+              {c.id === 'woocommerce' && (
+                <button
+                  type="button"
+                  disabled={busyId === 'woocommerce'}
+                  onClick={() => runAction('woocommerce', '/api/internal/integrations/woocommerce/test')}
+                  className="w-full rounded-lg bg-sidebar text-white py-1.5 text-xs font-semibold disabled:opacity-50"
+                >
+                  اختبار اتصال متجر WooCommerce
                 </button>
               )}
             </div>
@@ -505,6 +608,104 @@ export const ExternalIntegrationsPanel: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+        {/* WooCommerce Store Sync Console */}
+        <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#1A1525] p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <ShoppingBag className="h-4 w-4 text-accent" />
+                مزامنة متجر WooCommerce (المنتجات والطلبات)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                تتم القراءة عبر الخادم باستخدام WOOCOMMERCE_URL و WOOCOMMERCE_CONSUMER_KEY و WOOCOMMERCE_CONSUMER_SECRET في إعدادات البيئة.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyId === 'woo_products'}
+                onClick={fetchWooProducts}
+                className="rounded-lg bg-sidebar text-white px-3.5 py-1.5 font-semibold disabled:opacity-50"
+              >
+                {busyId === 'woo_products' ? 'جارٍ الجلب...' : 'جلب منتجات المتجر'}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === 'woo_orders'}
+                onClick={fetchWooOrders}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-1.5 font-semibold disabled:opacity-50"
+              >
+                {busyId === 'woo_orders' ? 'جارٍ الجلب...' : 'جلب أحدث الطلبات'}
+              </button>
+              {wooProducts.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyId === 'woo_import'}
+                  onClick={importWooProductsToInventory}
+                  className="rounded-lg bg-emerald-600 text-white px-3.5 py-1.5 font-semibold disabled:opacity-50"
+                >
+                  {busyId === 'woo_import' ? 'جارٍ الاستيراد...' : `استيراد للمخزون (${wooProducts.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {wooProducts.length > 0 && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 dark:bg-[#13101C] text-slate-500">
+                  <tr>
+                    <th className="py-2 px-3 text-right">المنتج</th>
+                    <th className="py-2 px-3 text-right">SKU</th>
+                    <th className="py-2 px-3 text-right">التصنيف</th>
+                    <th className="py-2 px-3 text-left">السعر</th>
+                    <th className="py-2 px-3 text-center">المخزون</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {wooProducts.map((wp) => (
+                    <tr key={wp.id}>
+                      <td className="py-2 px-3 font-medium">{wp.name}</td>
+                      <td className="py-2 px-3 font-mono-num">{wp.sku || `WC-${wp.id}`}</td>
+                      <td className="py-2 px-3">{wp.category}</td>
+                      <td className="py-2 px-3 text-left font-mono-num">{wp.price.toLocaleString('en-US')}</td>
+                      <td className="py-2 px-3 text-center font-mono-num">{wp.stockQty}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {wooOrders.length > 0 && (
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 dark:bg-[#13101C] text-slate-500">
+                  <tr>
+                    <th className="py-2 px-3 text-right">رقم الطلب</th>
+                    <th className="py-2 px-3 text-right">العميل</th>
+                    <th className="py-2 px-3 text-center">الأصناف</th>
+                    <th className="py-2 px-3 text-left">الإجمالي</th>
+                    <th className="py-2 px-3 text-center">الحالة</th>
+                    <th className="py-2 px-3 text-right">التاريخ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {wooOrders.map((ord) => (
+                    <tr key={ord.id}>
+                      <td className="py-2 px-3 font-mono-num font-semibold">#{ord.number}</td>
+                      <td className="py-2 px-3">{ord.customerName}</td>
+                      <td className="py-2 px-3 text-center font-mono-num">{ord.itemsCount}</td>
+                      <td className="py-2 px-3 text-left font-mono-num">{ord.total.toLocaleString('en-US')} {ord.currency}</td>
+                      <td className="py-2 px-3 text-center">{ord.status}</td>
+                      <td className="py-2 px-3 font-mono-num text-[11px]">{ord.dateCreated.slice(0, 10)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

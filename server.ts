@@ -5,8 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
-import { createBiometricPushRouter, createIntegrationsInternalRouter } from './server/integrations';
+import { createBiometricPushRouter, createIntegrationsInternalRouter } from './server/integrations.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1597,6 +1596,7 @@ async function startServer() {
       res.send(viteClientShim);
     });
 
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
